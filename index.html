@@ -1,0 +1,388 @@
+
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#101114">
+<title>My Browser</title>
+
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #101114;
+  color: white;
+  font-family: Arial, sans-serif;
+}
+
+header {
+  padding: 18px;
+  background: #181a20;
+  border-bottom: 1px solid #30333c;
+}
+
+.logo {
+  font-size: 23px;
+  font-weight: bold;
+  margin-bottom: 16px;
+}
+
+.search {
+  display: flex;
+  gap: 8px;
+}
+
+input {
+  min-width: 0;
+  flex: 1;
+  background: #292c35;
+  color: white;
+  border: 1px solid #444957;
+  border-radius: 12px;
+  padding: 14px;
+  font-size: 15px;
+  outline: none;
+}
+
+button {
+  background: #5268e8;
+  color: white;
+  border: none;
+  border-radius: 10px;
+  padding: 12px 15px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.toolbar {
+  display: flex;
+  justify-content: space-around;
+  padding: 13px 5px;
+  background: #181a20;
+}
+
+.toolbar button {
+  background: transparent;
+  font-size: 19px;
+  padding: 8px 12px;
+}
+
+.tabs {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  padding: 10px;
+  background: #14161b;
+}
+
+.tab {
+  background: #292c35;
+  white-space: nowrap;
+}
+
+.tab.active {
+  background: #5268e8;
+}
+
+#home {
+  padding: 25px 18px;
+}
+
+h2 {
+  font-size: 23px;
+}
+
+.shortcuts {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin-top: 25px;
+}
+
+.shortcut {
+  background: #20232b;
+  padding: 20px;
+  border-radius: 14px;
+  text-align: center;
+  font-size: 16px;
+}
+
+#viewer {
+  display: none;
+  width: 100%;
+  height: calc(100dvh - 190px);
+  border: none;
+  background: white;
+}
+
+.info {
+  color: #9297a5;
+  font-size: 13px;
+  line-height: 1.6;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <div class="logo">🌐 My Browser</div>
+
+  <div class="search">
+    <input id="address"
+      type="text"
+      placeholder="Введи адресу або пошуковий запит">
+
+    <button onclick="go()">Перейти</button>
+  </div>
+</header>
+
+<div class="toolbar">
+  <button onclick="back()">◀</button>
+  <button onclick="home()">⌂</button>
+  <button onclick="bookmark()">★</button>
+  <button onclick="showHistory()">◷</button>
+  <button onclick="newTab()">＋</button>
+</div>
+
+<div class="tabs" id="tabs"></div>
+
+<div id="home">
+  <h2>Вітаю в My Browser!</h2>
+  <p class="info">Твій персональний браузер у Telegram.</p>
+
+  <div class="shortcuts">
+    <div class="shortcut" onclick="openSite('https://google.com')">
+      🔍 Google
+    </div>
+
+    <div class="shortcut" onclick="openSite('https://youtube.com')">
+      ▶ YouTube
+    </div>
+
+    <div class="shortcut" onclick="openSite('https://wikipedia.org')">
+      📚 Wikipedia
+    </div>
+
+    <div class="shortcut" onclick="showBookmarks()">
+      ⭐ Закладки
+    </div>
+  </div>
+
+  <p class="info">
+    Введи адресу сайту або пошуковий запит у верхньому полі.
+  </p>
+</div>
+
+<iframe id="viewer"
+  allow="fullscreen; autoplay"
+  referrerpolicy="no-referrer-when-downgrade">
+</iframe>
+
+<script>
+const tg = window.Telegram?.WebApp;
+tg?.ready();
+tg?.expand();
+
+let tabs = [{
+  url: "",
+  title: "Нова вкладка"
+}];
+
+let active = 0;
+
+let historyList = JSON.parse(
+  localStorage.getItem("browserHistory") || "[]"
+);
+
+let bookmarks = JSON.parse(
+  localStorage.getItem("browserBookmarks") || "[]"
+);
+
+const address = document.getElementById("address");
+const viewer = document.getElementById("viewer");
+const homePage = document.getElementById("home");
+
+function renderTabs() {
+  document.getElementById("tabs").innerHTML = "";
+
+  tabs.forEach((tab, index) => {
+    const button = document.createElement("button");
+    button.className = "tab" + (index === active ? " active" : "");
+    button.textContent = tab.title + " ×";
+
+    button.onclick = () => {
+      if (index === active && tabs.length > 1) {
+        tabs.splice(index, 1);
+        active = Math.max(0, active - 1);
+        renderTabs();
+        restoreTab();
+      } else {
+        active = index;
+        renderTabs();
+        restoreTab();
+      }
+    };
+
+    document.getElementById("tabs").appendChild(button);
+  });
+}
+
+function go() {
+  let value = address.value.trim();
+  if (!value) return;
+
+  let url;
+
+  try {
+    if (/^https?:\/\//i.test(value)) {
+      url = new URL(value);
+    } else if (value.includes(".") && !value.includes(" ")) {
+      url = new URL("https://" + value);
+    } else {
+      url = new URL("https://www.google.com/search?q=" +
+        encodeURIComponent(value));
+    }
+
+    if (!["http:", "https:"].includes(url.protocol)) {
+      throw new Error("Недозволена адреса");
+    }
+
+  } catch (e) {
+    alert("Неправильна адреса");
+    return;
+  }
+
+  openSite(url.href);
+}
+
+function openSite(url) {
+  tabs[active].url = url;
+  tabs[active].title = new URL(url).hostname;
+
+  address.value = url;
+
+  historyList.unshift({
+    url: url,
+    date: new Date().toLocaleString()
+  });
+
+  historyList = historyList.slice(0, 100);
+
+  localStorage.setItem(
+    "browserHistory",
+    JSON.stringify(historyList)
+  );
+
+  renderTabs();
+  viewer.src = url;
+  viewer.style.display = "block";
+  homePage.style.display = "none";
+}
+
+function restoreTab() {
+  const tab = tabs[active];
+
+  if (tab.url) {
+    address.value = tab.url;
+    viewer.src = tab.url;
+    viewer.style.display = "block";
+    homePage.style.display = "none";
+  } else {
+    home();
+  }
+}
+
+function newTab() {
+  tabs.push({
+    url: "",
+    title: "Нова вкладка"
+  });
+
+  active = tabs.length - 1;
+  renderTabs();
+  home();
+}
+
+function home() {
+  viewer.style.display = "none";
+  viewer.src = "about:blank";
+  homePage.style.display = "block";
+  address.value = "";
+}
+
+function back() {
+  try {
+    viewer.contentWindow.history.back();
+  } catch (e) {
+    alert("Повернення доступне не для всіх сайтів.");
+  }
+}
+
+function bookmark() {
+  const url = tabs[active].url;
+
+  if (!url) {
+    alert("Спочатку відкрий сайт");
+    return;
+  }
+
+  if (!bookmarks.includes(url)) {
+    bookmarks.push(url);
+    localStorage.setItem(
+      "browserBookmarks",
+      JSON.stringify(bookmarks)
+    );
+  }
+
+  alert("Сайт додано до закладок ⭐");
+}
+
+function showBookmarks() {
+  if (!bookmarks.length) {
+    alert("Закладок поки немає");
+    return;
+  }
+
+  const choice = prompt(
+    "Твої закладки:\n" + bookmarks.join("\n") +
+    "\n\nВстав адресу потрібного сайту:"
+  );
+
+  if (choice && bookmarks.includes(choice)) {
+    openSite(choice);
+  }
+}
+
+function showHistory() {
+  if (!historyList.length) {
+    alert("Історія порожня");
+    return;
+  }
+
+  const choice = prompt(
+    "Останні відвідані сайти:\n" +
+    historyList.slice(0, 20).map(x => x.url).join("\n") +
+    "\n\nВстав адресу для відкриття:"
+  );
+
+  if (choice && historyList.some(x => x.url === choice)) {
+    openSite(choice);
+  }
+}
+
+address.addEventListener("keydown", e => {
+  if (e.key === "Enter") go();
+});
+
+renderTabs();
+</script>
+
+</body>
+</html>
